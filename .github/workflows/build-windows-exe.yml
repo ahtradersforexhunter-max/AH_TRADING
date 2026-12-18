@@ -1,0 +1,44 @@
+name: Build AH TRADING Complete Windows Package (Source + Portable + Installer)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'src/**'
+      - 'server/**'
+      - 'server.ts'
+      - 'package.json'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install root dependencies & build frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install desktop dependencies & build complete Windows package (Source + AH.exe + Installer)
+        working-directory: desktop
+        run: |
+          npm install
+          npm run build:complete
+
+      - name: Upload AH TRADING Complete Windows Package (AH-TRADING-COMPLETE.zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AH-TRADING-COMPLETE-WINDOWS
+          path: |
+            AH_TRADING_WINDOWS/AH-TRADING-COMPLETE.zip
+          if-no-files-found: error

@@ -1,0 +1,10 @@
+{
+  "name": "AH TRADING",
+  "description": "AH TRADING — Institutional Crypto, Forex & XAUUSD Terminal with Advanced Sentiment Analysis, Live Charts, and Paper Trading",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}

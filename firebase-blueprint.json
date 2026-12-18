@@ -1,0 +1,406 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public/community profile and VIP status for an AH AI PROFIT user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "vipStatus": { "type": "string", "enum": ["none", "pending", "active", "muted", "blocked", "expired"] },
+        "vipPlan": { "type": "string", "maxLength": 40 },
+        "vipExpiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "vipStatus", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for user email and account metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "TradeSignal": {
+      "title": "TradeSignal",
+      "description": "Versioned AI or technical trade setup with real market prices and tracking.",
+      "type": "object",
+      "properties": {
+        "tradeCode": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "version": { "type": "integer" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "direction": { "type": "string", "enum": ["LONG", "SHORT", "NO_TRADE"] },
+        "timeframe": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "entry": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "tp1": { "type": "number" },
+        "tp2": { "type": "number" },
+        "tp3": { "type": "number" },
+        "riskReward": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "TP1_HIT", "TP2_HIT", "TP3_HIT", "SL_HIT", "INVALIDATED", "CLOSED"] },
+        "analysisSummary": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "invalidationCondition": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "dataSource": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "confirmationStatus": { "type": "string", "enum": ["CONFIRMED BUY", "CONFIRMED SELL", "WAITING FOR CANDLE CLOSE", "NO_TRADE"] },
+        "entryCandleTime": { "type": "string", "maxLength": 80 },
+        "candleClosingPrice": { "type": "number" },
+        "candleConfirmationType": { "type": "string", "maxLength": 140 },
+        "slDistanceText": { "type": "string", "maxLength": 40 },
+        "entryTimeframe": { "type": "string", "maxLength": 40 },
+        "higherTimeframeBias": { "type": "string", "maxLength": 160 },
+        "reasonForEntry": { "type": "string", "maxLength": 1200 },
+        "reasonForStopLoss": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "tradeCode",
+        "version",
+        "ownerId",
+        "symbol",
+        "direction",
+        "timeframe",
+        "entry",
+        "stopLoss",
+        "tp1",
+        "tp2",
+        "tp3",
+        "riskReward",
+        "status",
+        "analysisSummary",
+        "invalidationCondition",
+        "dataSource",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Personal trading journal log entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "direction": { "type": "string", "enum": ["LONG", "SHORT"] },
+        "entryPrice": { "type": "number" },
+        "exitPrice": { "type": "number" },
+        "lotSize": { "type": "number" },
+        "pnl": { "type": "number" },
+        "rMultiple": { "type": "number" },
+        "outcome": { "type": "string", "enum": ["WIN", "LOSS", "BREAKEVEN", "OPEN"] },
+        "timeframe": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "setupTag": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "tradeDate": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "symbol",
+        "direction",
+        "entryPrice",
+        "exitPrice",
+        "lotSize",
+        "pnl",
+        "rMultiple",
+        "outcome",
+        "timeframe",
+        "tradeDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PriceAlert": {
+      "title": "PriceAlert",
+      "description": "Real-time market price alert target.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "condition": { "type": "string", "enum": ["ABOVE", "BELOW"] },
+        "targetPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "TRIGGERED", "CANCELLED"] },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "symbol", "condition", "targetPrice", "status", "createdAt", "updatedAt"]
+    },
+    "ChartLayout": {
+      "title": "ChartLayout",
+      "description": "Saved chart layout with symbol, timeframe, indicators, and drawings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "symbol": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "timeframe": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "indicatorsJson": { "type": "string", "maxLength": 2000 },
+        "drawingsJson": { "type": "string", "maxLength": 16000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "symbol", "timeframe", "indicatorsJson", "drawingsJson", "createdAt", "updatedAt"]
+    },
+    "VipMembership": {
+      "title": "VipMembership",
+      "description": "VIP subscription request, approval, and expiration record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "plan": { "type": "string", "enum": ["MONTHLY_VIP", "QUARTERLY_VIP", "LIFETIME_VIP"] },
+        "amountUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "active", "expired", "rejected"] },
+        "paymentRef": { "type": "string", "maxLength": 120 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "plan", "amountUsd", "status", "createdAt", "updatedAt"]
+    },
+    "VipMessage": {
+      "title": "VipMessage",
+      "description": "VIP community message metadata synced with real-time WebSocket chat.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "mediaUrl": { "type": "string", "maxLength": 500 },
+        "mediaType": { "type": "string", "enum": ["none", "image", "video"] },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "pinned": { "type": "boolean" },
+        "reactionsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "text", "mediaType", "pinned", "reactionsCount", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Administrative audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "target": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "target", "details", "createdAt"]
+    },
+    "AdminSectionPolicy": {
+      "title": "AdminSectionPolicy",
+      "description": "Admin-managed visibility and LOCK AH policy for a terminal module.",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "mode": { "type": "string", "enum": ["ACTIVE", "LOCK_AH", "HIDDEN", "MAINTENANCE"] },
+        "requiredTier": { "type": "string", "enum": ["FREE", "PAID", "VIP", "FULL_ACCESS"] },
+        "priceUsd": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sectionId", "label", "mode", "requiredTier", "priceUsd", "updatedAt"]
+    },
+    "AdminPackage": {
+      "title": "AdminPackage",
+      "description": "Subscription package definition managed by Admin Control Center.",
+      "type": "object",
+      "properties": {
+        "packageId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "priceUsd": { "type": "number" },
+        "grantsFullAccess": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["packageId", "name", "priceUsd", "grantsFullAccess", "enabled", "updatedAt"]
+    },
+    "AdminAnnouncement": {
+      "title": "AdminAnnouncement",
+      "description": "Global terminal announcement banner record.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "severity": { "type": "string", "enum": ["INFO", "GOLD", "WARNING", "CRITICAL"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "severity", "active", "createdAt"]
+    },
+    "AdminPaymentRequest": {
+      "title": "AdminPaymentRequest",
+      "description": "Manual payment verification request linked to ownerId.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "methodName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "amountUsd": { "type": "number" },
+        "transactionId": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "targetId", "methodName", "amountUsd", "transactionId", "status", "createdAt", "updatedAt"]
+    },
+    "CustomIndicator": {
+      "title": "CustomIndicator",
+      "description": "Admin-compiled TypeScript & React custom chart indicator with version history and style defaults.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 },
+        "placement": { "type": "string", "enum": ["OVERLAY", "PANE"] },
+        "tsSource": { "type": "string", "maxLength": 64000 },
+        "reactSource": { "type": "string", "maxLength": 64000 },
+        "compiledJs": { "type": "string", "maxLength": 64000 },
+        "compiledUiJs": { "type": "string", "maxLength": 64000 },
+        "defaultStyleJson": { "type": "string", "maxLength": 2000 },
+        "defaultParamsJson": { "type": "string", "maxLength": 4000 },
+        "paramsSchemaJson": { "type": "string", "maxLength": 8000 },
+        "version": { "type": "integer" },
+        "status": { "type": "string", "enum": ["DRAFT", "COMPILED", "ERROR", "DISABLED"] },
+        "enabled": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "accessTier": { "type": "string", "enum": ["FREE", "LOCK_AH"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "name", "placement", "version", "status", "enabled", "published", "accessTier", "createdAt", "updatedAt"]
+    },
+    "CustomTradingTool": {
+      "title": "CustomTradingTool",
+      "description": "Admin-compiled TypeScript & React custom chart drawing tool with version history and style defaults.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "maxLength": 32 },
+        "tsSource": { "type": "string", "maxLength": 64000 },
+        "reactSource": { "type": "string", "maxLength": 64000 },
+        "compiledJs": { "type": "string", "maxLength": 64000 },
+        "compiledUiJs": { "type": "string", "maxLength": 64000 },
+        "defaultStyleJson": { "type": "string", "maxLength": 2000 },
+        "version": { "type": "integer" },
+        "status": { "type": "string", "enum": ["DRAFT", "COMPILED", "ERROR", "DISABLED"] },
+        "enabled": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "accessTier": { "type": "string", "enum": ["FREE", "LOCK_AH"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "name", "category", "version", "status", "enabled", "published", "accessTier", "createdAt", "updatedAt"]
+    },
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Synced per-user terminal theme, indicator, chart, and voice preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "themeMode": { "type": "string", "enum": ["dark", "light"] },
+        "indicatorsJson": { "type": "string", "maxLength": 4000 },
+        "indicatorSettingsJson": { "type": "string", "maxLength": 8000 },
+        "chartSettingsJson": { "type": "string", "maxLength": 4000 },
+        "voiceSettingsJson": { "type": "string", "maxLength": 2000 },
+        "defaultSymbol": { "type": "string", "maxLength": 20 },
+        "defaultTimeframe": { "type": "string", "maxLength": 12 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "updatedAt"]
+    },
+    "AdminSystemConfig": {
+      "title": "AdminSystemConfig",
+      "description": "Admin-managed system configuration snapshots such as AI Access and LOCK AI policy.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "payloadJson": { "type": "string", "maxLength": 32000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "payloadJson", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public profile and VIP status for each authenticated user."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII document containing email for the owner or admin only."
+    },
+    "/tradeSignals/{signalId}": {
+      "schema": { "$ref": "#/entities/TradeSignal" },
+      "description": "Saved versioned AI trade setups tied to ownerId."
+    },
+    "/journalEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Personal trading journal entries tied to ownerId."
+    },
+    "/priceAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PriceAlert" },
+      "description": "Real-time price alerts tied to ownerId."
+    },
+    "/chartLayouts/{layoutId}": {
+      "schema": { "$ref": "#/entities/ChartLayout" },
+      "description": "Saved TradingView-style chart layouts and drawings tied to ownerId."
+    },
+    "/vipMemberships/{userId}": {
+      "schema": { "$ref": "#/entities/VipMembership" },
+      "description": "VIP membership requests, approvals, and expiration dates."
+    },
+    "/vipMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/VipMessage" },
+      "description": "Persisted VIP community chat history."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Admin audit trail."
+    },
+    "/adminSectionPolicies/{sectionId}": {
+      "schema": { "$ref": "#/entities/AdminSectionPolicy" },
+      "description": "Admin-controlled terminal section policy and LOCK AH settings."
+    },
+    "/adminPackages/{packageId}": {
+      "schema": { "$ref": "#/entities/AdminPackage" },
+      "description": "Subscription packages and full app unlock tiers."
+    },
+    "/adminAnnouncements/{announcementId}": {
+      "schema": { "$ref": "#/entities/AdminAnnouncement" },
+      "description": "Terminal announcements published by Admins."
+    },
+    "/adminPaymentRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AdminPaymentRequest" },
+      "description": "Manual payment verification requests synced by owner or admin."
+    },
+    "/customIndicators/{indicatorId}": {
+      "schema": { "$ref": "#/entities/CustomIndicator" },
+      "description": "Admin-managed custom TypeScript & React chart indicators."
+    },
+    "/customTradingTools/{toolId}": {
+      "schema": { "$ref": "#/entities/CustomTradingTool" },
+      "description": "Admin-managed custom TypeScript & React chart drawing tools."
+    },
+    "/userWorkspaces/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Per-user workspace preferences migrated from localStorage."
+    },
+    "/adminSystemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AdminSystemConfig" },
+      "description": "Admin-managed global configuration documents such as AI Access & LOCK AI policy."
+    }
+  }
+}

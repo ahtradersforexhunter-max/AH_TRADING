@@ -1,0 +1,48 @@
+appId: com.ahtraders.ahtrading
+productName: AH TRADING
+copyright: Copyright © 2026 AH TRADERS
+asar: true
+
+directories:
+  output: dist
+  buildResources: resources
+
+files:
+  - main.cjs
+  - preload.cjs
+  - splash.html
+  - desktop-config.json
+  - package.json
+  - "!**/.env*"
+  - "!**/.data*"
+  - "!**/*.key"
+
+extraResources:
+  - from: ../dist
+    to: app-dist
+  - from: server-bundle
+    to: server-bundle
+  - from: ../firebase-applet-config.json
+    to: firebase-applet-config.json
+
+win:
+  executableName: AH
+  icon: resources/icon.ico
+  signAndEditExecutable: false
+  target:
+    - target: dir
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: AH TRADING
+  uninstallDisplayName: AH TRADING
+  artifactName: AH-TRADING-SETUP.${ext}
