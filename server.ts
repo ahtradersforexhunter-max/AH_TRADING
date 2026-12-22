@@ -31,6 +31,7 @@ import {
   REMEMBER_COOKIE_NAME,
   recordAuthFailure,
   requireAdminPermission,
+  requireAdminSession,
   requireSession,
   setRememberCookie,
   signSessionToken,
@@ -119,7 +120,9 @@ import {
   updateVipMember,
   verifyAndRotateRememberToken,
   createSentimentAlert,
+  listPaperOwners,
 } from './server/store.ts';
+import { currentOwner, runAsOwner } from './server/userScope.ts';
 import {
   authenticateAdminStaffPasscode,
   consumeAllowedAiQuota,
@@ -478,6 +481,7 @@ function syncSignalToAiJournal(signal: TradeSignal, exitOrLivePrice?: number): v
       timeframe: signal.timeframe,
       setupTag,
       notes,
+      ownerId: signal.ownerId,
       signalId: signal.id,
       sourceTradeCode: signal.tradeCode,
       partialTp1Hit: m.partialTp1Hit,
@@ -584,7 +588,7 @@ async function evaluateWaitingCandleSignals(filterSymbol?: string, filterTimefra
             );
             syncSignalToAiJournal(updated, res.candleClosingPrice);
             broadcastWs({ type: 'signal:updated', payload: updated });
-            void maybeAutoExecutePaperSignal(updated).then((r) => {
+            void runAsOwner(updated.ownerId, () => maybeAutoExecutePaperSignal(updated)).then((r) => {
               if (r.executed) broadcastWs({ type: 'paper:updated', payload: r.state });
             });
           }
@@ -984,7 +988,7 @@ app.post('/api/indicators/evaluate', requireSession, async (req, res) => {
   }
 });
 
-app.patch('/api/indicators/:id', requireSession, (req: AuthedRequest, res) => {
+app.patch('/api/indicators/:id', requireAdminSession, (req: AuthedRequest, res) => {
   try {
     const id = String(req.params.id || '').trim();
     if (!id) {
@@ -1010,7 +1014,7 @@ app.patch('/api/indicators/:id', requireSession, (req: AuthedRequest, res) => {
   }
 });
 
-app.post('/api/indicators/register', requireSession, (req: AuthedRequest, res) => {
+app.post('/api/indicators/register', requireAdminSession, (req: AuthedRequest, res) => {
   try {
     const b = req.body as Record<string, unknown>;
     const name = typeof b?.name === 'string' ? b.name.trim() : '';
@@ -3094,7 +3098,16 @@ function safeWsSend(client: WebSocket, msg: string): void {
   }
 }
 
+const PRIVATE_EVENT = /^(signal|journal|alert|paper|strategy|sentiment):/;
+
 function broadcastWs(event: unknown): void {
+  const { type = '', payload } = event as { type?: string; payload?: { ownerId?: string } | null };
+  // Personal records go only to their owner. A deletion notice carries just an id.
+  if (PRIVATE_EVENT.test(type) && type !== 'signal:deleted') {
+    const owner = payload?.ownerId || currentOwner();
+    if (owner) sendWsToTrader(owner, event);
+    return;
+  }
   const msg = JSON.stringify(event);
   for (const [client] of wsClients) {
     safeWsSend(client, msg);
@@ -3146,7 +3159,7 @@ function broadcastCandleToSubscribers(update: LiveCandleUpdate): void {
   }
 }
 
-let lastPaperTickBroadcastMs = 0;
+const lastPaperTickBroadcastMs = new Map<string, number>();
 function sendWsToTrader(traderId: string, event: unknown): void {
   const msg = JSON.stringify(event);
   for (const [client, sess] of wsClients) {
@@ -3167,15 +3180,19 @@ function cleanupMeetingForDisconnectedSession(traderId: string): void {
 }
 
 function evaluatePaperTickAndBroadcast(tick: MarketTick): void {
-  const res = processPaperMarketTick(tick);
-  if (!res.changed) return;
-  if (res.closedTrades.length > 0) {
-    saveSelfAuditSnapshot(generateSelfAuditReport());
-  }
-  const now = Date.now();
-  if (res.closedTrades.length > 0 || now - lastPaperTickBroadcastMs >= 1000) {
-    lastPaperTickBroadcastMs = now;
-    broadcastWs({ type: 'paper:updated', payload: res.state });
+  for (const owner of listPaperOwners()) {
+    runAsOwner(owner, () => {
+      const res = processPaperMarketTick(tick);
+      if (!res.changed) return;
+      if (res.closedTrades.length > 0) {
+        saveSelfAuditSnapshot(generateSelfAuditReport());
+      }
+      const now = Date.now();
+      if (res.closedTrades.length > 0 || now - (lastPaperTickBroadcastMs.get(owner) || 0) >= 1000) {
+        lastPaperTickBroadcastMs.set(owner, now);
+        broadcastWs({ type: 'paper:updated', payload: res.state });
+      }
+    });
   }
 }
 
@@ -3463,7 +3480,7 @@ setInterval(async () => {
     wsClients.size === 0 &&
     listSignals().length === 0 &&
     listPriceAlerts().length === 0 &&
-    getPaperAccountState().openPositions.length === 0
+    listPaperOwners().length === 0
   ) {
     return;
   }
@@ -3471,12 +3488,15 @@ setInterval(async () => {
   try {
     await evaluateWaitingCandleSignals();
     const quotes = await getAllMarketQuotes();
-    const paperQuoteRes = processPaperQuotes(quotes);
-    if (paperQuoteRes.changed && wsClients.size > 0) {
-      if (paperQuoteRes.closedTrades.length > 0) {
-        saveSelfAuditSnapshot(generateSelfAuditReport());
-      }
-      broadcastWs({ type: 'paper:updated', payload: paperQuoteRes.state });
+    for (const owner of listPaperOwners()) {
+      runAsOwner(owner, () => {
+        const paperQuoteRes = processPaperQuotes(quotes);
+        if (!paperQuoteRes.changed) return;
+        if (paperQuoteRes.closedTrades.length > 0) {
+          saveSelfAuditSnapshot(generateSelfAuditReport());
+        }
+        broadcastWs({ type: 'paper:updated', payload: paperQuoteRes.state });
+      });
     }
     if (wsClients.size > 0) {
       broadcastWs({ type: 'market:quotes', payload: { quotes, serverTimeMs: Date.now() } });

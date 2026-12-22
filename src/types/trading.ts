@@ -534,6 +534,7 @@ export interface FeedTelemetryItem {
 }
 
 export interface TradeSignal {
+  ownerId?: string;
   id: string;
   tradeCode: string;
   version: number;
@@ -1042,6 +1043,7 @@ export interface ChartSettingsConfig {
 export type ChartLayoutScope = 'COMPLETE_CHART' | 'SELECTED_TOOL';
 
 export interface ChartLayout {
+  ownerId?: string;
   id: string;
   name: string;
   layoutScope?: ChartLayoutScope;
@@ -1089,6 +1091,7 @@ export interface ChartColorThemeConfig {
 }
 
 export interface ChartTemplate {
+  ownerId?: string;
   id: string;
   name: string;
   themeConfig: ChartColorThemeConfig;
@@ -1120,6 +1123,7 @@ export interface MultiAssetOpportunity {
 }
 
 export interface JournalEntry {
+  ownerId?: string;
   id: string;
   symbol: string;
   direction: 'LONG' | 'SHORT';
@@ -1142,6 +1146,7 @@ export interface JournalEntry {
 }
 
 export interface PriceAlert {
+  ownerId?: string;
   id: string;
   symbol: string;
   condition: 'ABOVE' | 'BELOW';
@@ -1216,6 +1221,7 @@ export interface VipMember {
 }
 
 export interface AuditLogEntry {
+  ownerId?: string;
   id: string;
   actor: string;
   action: string;
@@ -1258,6 +1264,7 @@ export interface AdminSettings {
 }
 
 export interface UserCustomStrategy {
+  ownerId?: string;
   id: string;
   name: string;
   rules: string;
@@ -1929,6 +1936,7 @@ export interface BacktestMetrics {
 }
 
 export interface BacktestResult {
+  ownerId?: string;
   id: string;
   simulated: true;
   createdAt: string;
@@ -2074,6 +2082,7 @@ export interface PaperAccountConfig {
 }
 
 export interface PaperAccountState {
+  ownerId?: string;
   simulated: true;
   config: PaperAccountConfig;
   availableBalanceUsd: number;
@@ -2297,6 +2306,7 @@ export interface SentimentHistoryPoint {
 }
 
 export interface SentimentAlertRule {
+  ownerId?: string;
   id: string;
   market: SentimentMarketType;
   symbol: string;

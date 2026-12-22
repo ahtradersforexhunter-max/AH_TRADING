@@ -31,6 +31,7 @@ import {
   listSignals,
   updateSignal,
 } from './store.ts';
+import { currentOwner } from './userScope.ts';
 
 export function normalizeSecretKey(raw?: string): string {
   if (!raw) return '';
@@ -1700,7 +1701,7 @@ export async function generateStructuredTradeSetup(
   lockReason?: string;
   finalizedPriorSignal?: TradeSignal;
 }> {
-  const dedupKey = `${symbol.toUpperCase()}:${timeframe}:${customPrompt || ''}`;
+  const dedupKey = `${currentOwner() || ''}:${symbol.toUpperCase()}:${timeframe}:${customPrompt || ''}`;
   if (!precomputedSnapshot) {
     const existingCall = inflightAiAnalyzeMap.get(dedupKey);
     if (existingCall) return existingCall;
