@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Request, Response, NextFunction } from 'express';
 import type { AdminPermissionKey, AdminRoleId } from '../src/types/admin.ts';
 import { isIpBlocked, isTraderSuspended, pushDiagnosticLog } from './adminCenterStore.ts';
+import { runAsOwner } from './userScope.ts';
 
 const DATA_DIR = path.resolve(process.env.AH_DATA_DIR || path.resolve(process.cwd(), '.data'));
 const SECRET_PATH = path.join(DATA_DIR, '.session_secret');
@@ -251,7 +252,9 @@ export function requireSession(req: AuthedRequest, res: Response, next: NextFunc
     res.setHeader('X-Session-Token', refreshed);
   }
   req.session = session;
-  next();
+  // User-panel requests only see the caller's own records; admin routes see all.
+  if (req.originalUrl.startsWith('/api/admin')) next();
+  else runAsOwner(session.sub, () => next());
 }
 
 export function requireAdminSession(req: AuthedRequest, res: Response, next: NextFunction): void {

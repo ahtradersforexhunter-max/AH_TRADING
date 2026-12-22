@@ -171,34 +171,43 @@ function createInitialPaperState(startingBalanceUsd = DEFAULT_PAPER_CONFIG.start
   };
 }
 
-let paperState: PaperAccountState = getPersistedPaperState() || createInitialPaperState();
+// One simulated account per user.
+function paperState(): PaperAccountState {
+  let state = getPersistedPaperState();
+  if (!state) {
+    state = createInitialPaperState();
+    savePersistedPaperState(state);
+  }
+  return state;
+}
+
 const lastQuotePriceMap = new Map<string, number>();
 
 function persistAndRefreshPaperState(): PaperAccountState {
   const recalculated = computeStats(
-    paperState.openPositions,
-    paperState.closedTrades,
-    paperState.availableBalanceUsd,
-    paperState.peakEquityUsd,
-    paperState.stats.maxDrawdownUsd,
-    paperState.stats.maxDrawdownPct
+    paperState().openPositions,
+    paperState().closedTrades,
+    paperState().availableBalanceUsd,
+    paperState().peakEquityUsd,
+    paperState().stats.maxDrawdownUsd,
+    paperState().stats.maxDrawdownPct
   );
-  paperState = {
-    ...paperState,
+  const next: PaperAccountState = {
+    ...paperState(),
     ...recalculated,
     updatedAt: new Date().toISOString(),
   };
-  savePersistedPaperState(paperState);
-  return paperState;
+  savePersistedPaperState(next);
+  return next;
 }
 
 export function getPaperAccountState(): PaperAccountState {
-  return paperState;
+  return paperState();
 }
 
 export function updatePaperConfig(patch: Partial<PaperAccountConfig>): PaperAccountState {
   const next: PaperAccountConfig = {
-    ...paperState.config,
+    ...paperState().config,
     ...(patch.mode === 'MANUAL' || patch.mode === 'AUTO_AI' ? { mode: patch.mode } : {}),
     ...(Number.isFinite(Number(patch.defaultRiskPct))
       ? { defaultRiskPct: Math.max(0.1, Math.min(10, Number(patch.defaultRiskPct))) }
@@ -234,7 +243,7 @@ export function updatePaperConfig(patch: Partial<PaperAccountConfig>): PaperAcco
       : {}),
     ...(typeof patch.antiMartingale === 'boolean' ? { antiMartingale: patch.antiMartingale } : {}),
   };
-  paperState.config = next;
+  paperState().config = next;
   addAuditLog('PAPER_TRADING', 'CONFIG_UPDATED', next.mode, `Risk=${next.defaultRiskPct}%, Lev=${next.defaultLeverage}x, MaxDD=${next.maxDrawdownPct ?? 10}%`);
   return persistAndRefreshPaperState();
 }
@@ -255,14 +264,14 @@ export function evaluateCapitalPreservationGates(
   category: string,
   requestedRiskPct: number
 ): { allowed: boolean; effectiveRiskPct: number; reason?: string } {
-  const cfg = paperState.config;
+  const cfg = paperState().config;
   const maxDailyLossPct = cfg.maxDailyLossPct ?? 3;
   const maxDrawdownPct = cfg.maxDrawdownPct ?? 10;
   const maxOpenPositions = cfg.maxOpenPositions ?? 5;
   const maxCorrelatedExposure = cfg.maxCorrelatedExposure ?? 2;
   const antiMartingale = cfg.antiMartingale !== false;
 
-  if (paperState.openPositions.length >= maxOpenPositions) {
+  if (paperState().openPositions.length >= maxOpenPositions) {
     return {
       allowed: false,
       effectiveRiskPct: requestedRiskPct,
@@ -271,7 +280,7 @@ export function evaluateCapitalPreservationGates(
   }
 
   const targetBucket = getCorrelationBucket(symbol, category);
-  const sameBucketCount = paperState.openPositions.filter(
+  const sameBucketCount = paperState().openPositions.filter(
     (p) => getCorrelationBucket(p.symbol, p.category) === targetBucket
   ).length;
   if (sameBucketCount >= maxCorrelatedExposure) {
@@ -282,8 +291,8 @@ export function evaluateCapitalPreservationGates(
     };
   }
 
-  const peakEq = Math.max(paperState.peakEquityUsd, cfg.startingBalanceUsd, 100);
-  const currentDdPct = ((peakEq - paperState.equityUsd) / peakEq) * 100;
+  const peakEq = Math.max(paperState().peakEquityUsd, cfg.startingBalanceUsd, 100);
+  const currentDdPct = ((peakEq - paperState().equityUsd) / peakEq) * 100;
   if (currentDdPct >= maxDrawdownPct) {
     return {
       allowed: false,
@@ -293,11 +302,11 @@ export function evaluateCapitalPreservationGates(
   }
 
   const todayPrefix = new Date().toISOString().slice(0, 10);
-  const todayRealized = paperState.closedTrades
+  const todayRealized = paperState().closedTrades
     .filter((t) => t.closedAt.startsWith(todayPrefix))
     .reduce((sum, t) => sum + t.netPnlUsd, 0);
-  const todayOpenUnrealized = paperState.openPositions.reduce((sum, p) => sum + p.unrealizedPnlUsd, 0);
-  const dayStartEq = Math.max(paperState.equityUsd - todayRealized - todayOpenUnrealized, 100);
+  const todayOpenUnrealized = paperState().openPositions.reduce((sum, p) => sum + p.unrealizedPnlUsd, 0);
+  const dayStartEq = Math.max(paperState().equityUsd - todayRealized - todayOpenUnrealized, 100);
   const dailyPnlPct = ((todayRealized + todayOpenUnrealized) / dayStartEq) * 100;
   if (dailyPnlPct <= -maxDailyLossPct) {
     return {
@@ -309,9 +318,9 @@ export function evaluateCapitalPreservationGates(
 
   // Anti-martingale: scale risk DOWN during consecutive losing streaks (never scale up after losses)
   let effectiveRiskPct = requestedRiskPct;
-  if (antiMartingale && paperState.closedTrades.length > 0) {
+  if (antiMartingale && paperState().closedTrades.length > 0) {
     let lossStreak = 0;
-    for (const t of paperState.closedTrades) {
+    for (const t of paperState().closedTrades) {
       if (t.outcome === 'LOSS') lossStreak++;
       else break;
     }
@@ -328,10 +337,10 @@ export function evaluateCapitalPreservationGates(
 export function resetPaperAccount(startingBalanceUsd?: number): PaperAccountState {
   const bal = Number.isFinite(Number(startingBalanceUsd))
     ? Math.max(100, Math.min(100_000_000, Number(startingBalanceUsd)))
-    : paperState.config.startingBalanceUsd;
-  const prevConfig = { ...paperState.config, startingBalanceUsd: bal };
-  paperState = createInitialPaperState(bal);
-  paperState.config = prevConfig;
+    : paperState().config.startingBalanceUsd;
+  const prevConfig = { ...paperState().config, startingBalanceUsd: bal };
+  savePersistedPaperState(createInitialPaperState(bal));
+  paperState().config = prevConfig;
   addAuditLog('PAPER_TRADING', 'ACCOUNT_RESET', `$${bal}`, 'Virtual Paper Trading account reset');
   return persistAndRefreshPaperState();
 }
@@ -388,8 +397,8 @@ function buildSizeAndRisk(params: {
 
   const commissionUsd =
     params.category === 'CRYPTO'
-      ? Number((notionalUsd * (paperState.config.cryptoFeePct / 100) * 2).toFixed(2))
-      : Number((size * paperState.config.commissionPerLotUsd).toFixed(2));
+      ? Number((notionalUsd * (paperState().config.cryptoFeePct / 100) * 2).toFixed(2))
+      : Number((size * paperState().config.commissionPerLotUsd).toFixed(2));
 
   const sizeLabel =
     params.category === 'CRYPTO'
@@ -417,8 +426,8 @@ export async function placeManualPaperOrder(
 
   const slipOffset =
     inst.category === 'CRYPTO'
-      ? quote.price * (paperState.config.slippagePipsOrBps / 10_000)
-      : paperState.config.slippagePipsOrBps * inst.pipSize;
+      ? quote.price * (paperState().config.slippagePipsOrBps / 10_000)
+      : paperState().config.slippagePipsOrBps * inst.pipSize;
 
   const bid = quote.bid > 0 ? quote.bid : quote.price;
   const ask = quote.ask > 0 ? quote.ask : quote.price;
@@ -471,8 +480,8 @@ export async function placeManualPaperOrder(
     ).toFixed(inst.decimals)
   );
 
-  const leverage = Math.max(1, Math.min(200, Number(input.leverage) || paperState.config.defaultLeverage));
-  const rawRiskPct = Math.max(0.1, Math.min(10, Number(input.riskPct) || paperState.config.defaultRiskPct));
+  const leverage = Math.max(1, Math.min(200, Number(input.leverage) || paperState().config.defaultLeverage));
+  const rawRiskPct = Math.max(0.1, Math.min(10, Number(input.riskPct) || paperState().config.defaultRiskPct));
 
   const gate = evaluateCapitalPreservationGates(symbol, inst.category, rawRiskPct);
   if (!gate.allowed) {
@@ -486,15 +495,15 @@ export async function placeManualPaperOrder(
     entryPrice,
     stopLoss,
     pipSize: inst.pipSize,
-    equityUsd: paperState.equityUsd,
+    equityUsd: paperState().equityUsd,
     riskPct,
     leverage,
     explicitOrderSize: input.orderSize,
   });
 
-  if (sizing.marginUsedUsd > paperState.availableBalanceUsd) {
+  if (sizing.marginUsedUsd > paperState().availableBalanceUsd) {
     throw new Error(
-      `Insufficient virtual margin ($${sizing.marginUsedUsd.toFixed(2)} required, $${paperState.availableBalanceUsd.toFixed(2)} available).`
+      `Insufficient virtual margin ($${sizing.marginUsedUsd.toFixed(2)} required, $${paperState().availableBalanceUsd.toFixed(2)} available).`
     );
   }
 
@@ -540,10 +549,10 @@ export async function placeManualPaperOrder(
     updatedAt: nowIso,
   };
 
-  paperState.availableBalanceUsd = Number(
-    (paperState.availableBalanceUsd - position.marginUsedUsd - position.commissionUsd).toFixed(2)
+  paperState().availableBalanceUsd = Number(
+    (paperState().availableBalanceUsd - position.marginUsedUsd - position.commissionUsd).toFixed(2)
   );
-  paperState.openPositions.unshift(position);
+  paperState().openPositions.unshift(position);
   addAuditLog('PAPER_TRADING', 'OPEN_MANUAL', symbol, `${position.direction} ${position.sizeLabel} @ ${entryPrice}`);
   const state = persistAndRefreshPaperState();
   return { state, position };
@@ -554,7 +563,7 @@ export async function executeSignalAsPaperTrade(
   source: 'AI_AUTO' | 'AI_MANUAL_IMPORT'
 ): Promise<{ state: PaperAccountState; position?: PaperPosition; skippedReason?: string }> {
   if (signal.direction !== 'LONG' && signal.direction !== 'SHORT') {
-    return { state: paperState, skippedReason: 'Signal direction is NO_TRADE.' };
+    return { state: paperState(), skippedReason: 'Signal direction is NO_TRADE.' };
   }
   if (
     signal.aiStatus &&
@@ -562,7 +571,7 @@ export async function executeSignalAsPaperTrade(
     signal.aiStatus !== 'INSUFFICIENT_CONFLUENCE'
   ) {
     return {
-      state: paperState,
+      state: paperState(),
       skippedReason: `Signal blocked from execution because AI/Market Data status is ${signal.aiStatus}.`,
     };
   }
@@ -572,42 +581,42 @@ export async function executeSignalAsPaperTrade(
     signal.setupClassification !== 'CONFIRMED SELL'
   ) {
     return {
-      state: paperState,
+      state: paperState(),
       skippedReason: `Signal ${signal.tradeCode} is classified as ${signal.setupClassification} — only CONFIRMED setups can execute.`,
     };
   }
   if (signal.confirmationStatus !== 'CONFIRMED BUY' && signal.confirmationStatus !== 'CONFIRMED SELL') {
     return {
-      state: paperState,
+      state: paperState(),
       skippedReason: `Signal ${signal.tradeCode} is waiting for ${signal.timeframe} closed-candle confirmation before execution.`,
     };
   }
-  if (paperState.openPositions.some((p) => p.signalId === signal.id)) {
-    return { state: paperState, skippedReason: `Signal ${signal.tradeCode} already has an open paper position.` };
+  if (paperState().openPositions.some((p) => p.signalId === signal.id)) {
+    return { state: paperState(), skippedReason: `Signal ${signal.tradeCode} already has an open paper position.` };
   }
   if (
     source === 'AI_AUTO' &&
-    paperState.openPositions.some((p) => p.symbol === signal.symbol && p.direction === signal.direction)
+    paperState().openPositions.some((p) => p.symbol === signal.symbol && p.direction === signal.direction)
   ) {
-    return { state: paperState, skippedReason: `Open ${signal.direction} paper position already exists for ${signal.symbol}.` };
+    return { state: paperState(), skippedReason: `Open ${signal.direction} paper position already exists for ${signal.symbol}.` };
   }
 
   const inst = INSTRUMENTS.find((i) => i.symbol === signal.symbol.toUpperCase());
   if (!inst) {
-    return { state: paperState, skippedReason: `Unsupported instrument ${signal.symbol}.` };
+    return { state: paperState(), skippedReason: `Unsupported instrument ${signal.symbol}.` };
   }
 
   await refreshQuoteLookupMap();
   const quote = await getMarketQuote(signal.symbol);
   if (!quote || quote.price <= 0) {
-    return { state: paperState, skippedReason: `Live market price unavailable for ${signal.symbol}.` };
+    return { state: paperState(), skippedReason: `Live market price unavailable for ${signal.symbol}.` };
   }
   lastQuotePriceMap.set(signal.symbol.toUpperCase(), quote.price);
 
   const slipOffset =
     inst.category === 'CRYPTO'
-      ? quote.price * (paperState.config.slippagePipsOrBps / 10_000)
-      : paperState.config.slippagePipsOrBps * inst.pipSize;
+      ? quote.price * (paperState().config.slippagePipsOrBps / 10_000)
+      : paperState().config.slippagePipsOrBps * inst.pipSize;
   const bid = quote.bid > 0 ? quote.bid : quote.price;
   const ask = quote.ask > 0 ? quote.ask : quote.price;
   const spreadRaw = Math.max(0, ask - bid);
@@ -620,12 +629,12 @@ export async function executeSignalAsPaperTrade(
     (signal.direction === 'LONG' && stopLoss >= entryPrice) ||
     (signal.direction === 'SHORT' && stopLoss <= entryPrice)
   ) {
-    return { state: paperState, skippedReason: 'Live market price already moved past signal Stop Loss.' };
+    return { state: paperState(), skippedReason: 'Live market price already moved past signal Stop Loss.' };
   }
 
-  const cpGate = evaluateCapitalPreservationGates(inst.symbol, inst.category, paperState.config.defaultRiskPct);
+  const cpGate = evaluateCapitalPreservationGates(inst.symbol, inst.category, paperState().config.defaultRiskPct);
   if (!cpGate.allowed) {
-    return { state: paperState, skippedReason: cpGate.reason || 'Capital preservation gate blocked order.' };
+    return { state: paperState(), skippedReason: cpGate.reason || 'Capital preservation gate blocked order.' };
   }
 
   const sizing = buildSizeAndRisk({
@@ -634,13 +643,13 @@ export async function executeSignalAsPaperTrade(
     entryPrice,
     stopLoss,
     pipSize: inst.pipSize,
-    equityUsd: paperState.equityUsd,
+    equityUsd: paperState().equityUsd,
     riskPct: cpGate.effectiveRiskPct,
-    leverage: paperState.config.defaultLeverage,
+    leverage: paperState().config.defaultLeverage,
   });
 
-  if (sizing.marginUsedUsd > paperState.availableBalanceUsd) {
-    return { state: paperState, skippedReason: 'Insufficient virtual margin for AI paper trade.' };
+  if (sizing.marginUsedUsd > paperState().availableBalanceUsd) {
+    return { state: paperState(), skippedReason: 'Insufficient virtual margin for AI paper trade.' };
   }
 
   const nowIso = new Date().toISOString();
@@ -664,7 +673,7 @@ export async function executeSignalAsPaperTrade(
     initialSize: sizing.size,
     remainingSize: sizing.size,
     sizeLabel: sizing.sizeLabel,
-    leverage: paperState.config.defaultLeverage,
+    leverage: paperState().config.defaultLeverage,
     marginUsedUsd: sizing.marginUsedUsd,
     spreadApplied: Number(spreadRaw.toFixed(inst.decimals)),
     slippageApplied: Number(slipOffset.toFixed(inst.decimals)),
@@ -688,10 +697,10 @@ export async function executeSignalAsPaperTrade(
     updatedAt: nowIso,
   };
 
-  paperState.availableBalanceUsd = Number(
-    (paperState.availableBalanceUsd - position.marginUsedUsd - position.commissionUsd).toFixed(2)
+  paperState().availableBalanceUsd = Number(
+    (paperState().availableBalanceUsd - position.marginUsedUsd - position.commissionUsd).toFixed(2)
   );
-  paperState.openPositions.unshift(position);
+  paperState().openPositions.unshift(position);
   addAuditLog(
     'PAPER_TRADING',
     source === 'AI_AUTO' ? 'AUTO_AI_OPEN' : 'SIGNAL_IMPORT_OPEN',
@@ -705,33 +714,33 @@ export async function executeSignalAsPaperTrade(
 export async function maybeAutoExecutePaperSignal(
   signal: TradeSignal
 ): Promise<{ executed: boolean; state: PaperAccountState; position?: PaperPosition }> {
-  if (paperState.config.mode !== 'AUTO_AI') {
-    return { executed: false, state: paperState };
+  if (paperState().config.mode !== 'AUTO_AI') {
+    return { executed: false, state: paperState() };
   }
   if (signal.direction !== 'LONG' && signal.direction !== 'SHORT') {
-    return { executed: false, state: paperState };
+    return { executed: false, state: paperState() };
   }
   if (
     signal.aiStatus &&
     signal.aiStatus !== 'AI_ANALYSIS_SUCCESSFUL'
   ) {
-    return { executed: false, state: paperState };
+    return { executed: false, state: paperState() };
   }
   if (
     signal.setupClassification &&
     signal.setupClassification !== 'CONFIRMED BUY' &&
     signal.setupClassification !== 'CONFIRMED SELL'
   ) {
-    return { executed: false, state: paperState };
+    return { executed: false, state: paperState() };
   }
   if (signal.confirmationStatus !== 'CONFIRMED BUY' && signal.confirmationStatus !== 'CONFIRMED SELL') {
-    return { executed: false, state: paperState };
+    return { executed: false, state: paperState() };
   }
   if (signal.standardizedDecisionReport?.tradeValidation !== 'PASSED') {
-    return { executed: false, state: paperState };
+    return { executed: false, state: paperState() };
   }
-  if ((signal.confidenceScore ?? 0) < paperState.config.autoExecuteMinConfidence) {
-    return { executed: false, state: paperState };
+  if ((signal.confidenceScore ?? 0) < paperState().config.autoExecuteMinConfidence) {
+    return { executed: false, state: paperState() };
   }
   const res = await executeSignalAsPaperTrade(signal, 'AI_AUTO');
   return { executed: Boolean(res.position), state: res.state, position: res.position };
@@ -758,8 +767,8 @@ function finalizePositionClose(pos: PaperPosition, exitPrice: number, exitReason
       : 'BREAKEVEN';
 
   // Return initial margin + remaining gross PnL (partial profits stay in balance/total gross; commission already deducted at open)
-  paperState.availableBalanceUsd = Number(
-    (paperState.availableBalanceUsd + pos.marginUsedUsd + remGross).toFixed(2)
+  paperState().availableBalanceUsd = Number(
+    (paperState().availableBalanceUsd + pos.marginUsedUsd + remGross).toFixed(2)
   );
 
   const closedTrade: PaperClosedTrade = {
@@ -799,9 +808,9 @@ function finalizePositionClose(pos: PaperPosition, exitPrice: number, exitReason
   };
 
   const frozenClosedTrade = Object.freeze(closedTrade) as PaperClosedTrade;
-  paperState.openPositions = paperState.openPositions.filter((p) => p.id !== pos.id);
-  paperState.closedTrades.unshift(frozenClosedTrade);
-  if (paperState.closedTrades.length > 300) paperState.closedTrades.pop();
+  paperState().openPositions = paperState().openPositions.filter((p) => p.id !== pos.id);
+  paperState().closedTrades.unshift(frozenClosedTrade);
+  if (paperState().closedTrades.length > 300) paperState().closedTrades.pop();
   addAuditLog(
     'PAPER_TRADING',
     'POSITION_CLOSED',
@@ -814,7 +823,7 @@ function finalizePositionClose(pos: PaperPosition, exitPrice: number, exitReason
 export async function closePaperPosition(
   positionId: string
 ): Promise<{ state: PaperAccountState; closedTrade: PaperClosedTrade }> {
-  const pos = paperState.openPositions.find((p) => p.id === positionId);
+  const pos = paperState().openPositions.find((p) => p.id === positionId);
   if (!pos) {
     throw new Error('Open paper position not found.');
   }
@@ -840,7 +849,7 @@ export function modifyPaperPosition(
   positionId: string,
   patch: { stopLoss?: number; tp1?: number; tp2?: number; tp3?: number }
 ): PaperAccountState {
-  const pos = paperState.openPositions.find((p) => p.id === positionId);
+  const pos = paperState().openPositions.find((p) => p.id === positionId);
   if (!pos) {
     throw new Error('Open paper position not found.');
   }
@@ -903,16 +912,16 @@ function evaluatePositionPrice(
     if (!pos.tp1Hit && execExitPrice >= pos.tp1) {
       pos.tp1Hit = true;
       changed = true;
-      if (paperState.config.partialTpEnabled && pos.remainingSize > 0) {
+      if (paperState().config.partialTpEnabled && pos.remainingSize > 0) {
         const closeQty = Number((pos.initialSize * 0.4).toFixed(pos.category === 'CRYPTO' ? 4 : 2));
         if (closeQty > 0 && closeQty < pos.remainingSize) {
           const partGross = (pos.tp1 - pos.entryPrice) * closeQty * unitSize * qToUsd;
           pos.realizedPartialPnlUsd = Number((pos.realizedPartialPnlUsd + partGross).toFixed(2));
-          paperState.availableBalanceUsd = Number((paperState.availableBalanceUsd + partGross).toFixed(2));
+          paperState().availableBalanceUsd = Number((paperState().availableBalanceUsd + partGross).toFixed(2));
           pos.remainingSize = Number((pos.remainingSize - closeQty).toFixed(pos.category === 'CRYPTO' ? 4 : 2));
         }
       }
-      if (paperState.config.moveSlToBeOnTp1) {
+      if (paperState().config.moveSlToBeOnTp1) {
         pos.breakEvenActive = true;
         pos.effectiveStopLoss = Math.max(pos.effectiveStopLoss, pos.entryPrice);
       }
@@ -920,12 +929,12 @@ function evaluatePositionPrice(
     if (!pos.tp2Hit && execExitPrice >= pos.tp2) {
       pos.tp2Hit = true;
       changed = true;
-      if (paperState.config.partialTpEnabled && pos.remainingSize > 0) {
+      if (paperState().config.partialTpEnabled && pos.remainingSize > 0) {
         const closeQty = Number((pos.initialSize * 0.35).toFixed(pos.category === 'CRYPTO' ? 4 : 2));
         if (closeQty > 0 && closeQty < pos.remainingSize) {
           const partGross = (pos.tp2 - pos.entryPrice) * closeQty * unitSize * qToUsd;
           pos.realizedPartialPnlUsd = Number((pos.realizedPartialPnlUsd + partGross).toFixed(2));
-          paperState.availableBalanceUsd = Number((paperState.availableBalanceUsd + partGross).toFixed(2));
+          paperState().availableBalanceUsd = Number((paperState().availableBalanceUsd + partGross).toFixed(2));
           pos.remainingSize = Number((pos.remainingSize - closeQty).toFixed(pos.category === 'CRYPTO' ? 4 : 2));
           pos.effectiveStopLoss = Math.max(pos.effectiveStopLoss, pos.tp1);
         }
@@ -946,16 +955,16 @@ function evaluatePositionPrice(
     if (!pos.tp1Hit && execExitPrice <= pos.tp1) {
       pos.tp1Hit = true;
       changed = true;
-      if (paperState.config.partialTpEnabled && pos.remainingSize > 0) {
+      if (paperState().config.partialTpEnabled && pos.remainingSize > 0) {
         const closeQty = Number((pos.initialSize * 0.4).toFixed(pos.category === 'CRYPTO' ? 4 : 2));
         if (closeQty > 0 && closeQty < pos.remainingSize) {
           const partGross = (pos.entryPrice - pos.tp1) * closeQty * unitSize * qToUsd;
           pos.realizedPartialPnlUsd = Number((pos.realizedPartialPnlUsd + partGross).toFixed(2));
-          paperState.availableBalanceUsd = Number((paperState.availableBalanceUsd + partGross).toFixed(2));
+          paperState().availableBalanceUsd = Number((paperState().availableBalanceUsd + partGross).toFixed(2));
           pos.remainingSize = Number((pos.remainingSize - closeQty).toFixed(pos.category === 'CRYPTO' ? 4 : 2));
         }
       }
-      if (paperState.config.moveSlToBeOnTp1) {
+      if (paperState().config.moveSlToBeOnTp1) {
         pos.breakEvenActive = true;
         pos.effectiveStopLoss = Math.min(pos.effectiveStopLoss, pos.entryPrice);
       }
@@ -963,12 +972,12 @@ function evaluatePositionPrice(
     if (!pos.tp2Hit && execExitPrice <= pos.tp2) {
       pos.tp2Hit = true;
       changed = true;
-      if (paperState.config.partialTpEnabled && pos.remainingSize > 0) {
+      if (paperState().config.partialTpEnabled && pos.remainingSize > 0) {
         const closeQty = Number((pos.initialSize * 0.35).toFixed(pos.category === 'CRYPTO' ? 4 : 2));
         if (closeQty > 0 && closeQty < pos.remainingSize) {
           const partGross = (pos.entryPrice - pos.tp2) * closeQty * unitSize * qToUsd;
           pos.realizedPartialPnlUsd = Number((pos.realizedPartialPnlUsd + partGross).toFixed(2));
-          paperState.availableBalanceUsd = Number((paperState.availableBalanceUsd + partGross).toFixed(2));
+          paperState().availableBalanceUsd = Number((paperState().availableBalanceUsd + partGross).toFixed(2));
           pos.remainingSize = Number((pos.remainingSize - closeQty).toFixed(pos.category === 'CRYPTO' ? 4 : 2));
           pos.effectiveStopLoss = Math.min(pos.effectiveStopLoss, pos.tp1);
         }
@@ -1001,9 +1010,9 @@ export function processPaperMarketTick(tick: MarketTick): {
   const sym = tick.symbol.toUpperCase();
   if (tick.price > 0) lastQuotePriceMap.set(sym, tick.price);
 
-  const matching = paperState.openPositions.filter((p) => p.symbol === sym);
+  const matching = paperState().openPositions.filter((p) => p.symbol === sym);
   if (matching.length === 0) {
-    return { state: paperState, changed: false, closedTrades: [] };
+    return { state: paperState(), changed: false, closedTrades: [] };
   }
 
   let anyChanged = false;
@@ -1015,10 +1024,10 @@ export function processPaperMarketTick(tick: MarketTick): {
   }
 
   if (anyChanged || closedTrades.length > 0) {
-    paperState.lastTickEvaluatedAt = tick.timestamp || new Date().toISOString();
+    paperState().lastTickEvaluatedAt = tick.timestamp || new Date().toISOString();
     persistAndRefreshPaperState();
   }
-  return { state: paperState, changed: anyChanged || closedTrades.length > 0, closedTrades };
+  return { state: paperState(), changed: anyChanged || closedTrades.length > 0, closedTrades };
 }
 
 export function processPaperQuotes(quotes: MarketQuote[]): {
@@ -1029,15 +1038,15 @@ export function processPaperQuotes(quotes: MarketQuote[]): {
   for (const q of quotes) {
     if (q.price > 0) lastQuotePriceMap.set(q.symbol.toUpperCase(), q.price);
   }
-  if (paperState.openPositions.length === 0) {
-    return { state: paperState, changed: false, closedTrades: [] };
+  if (paperState().openPositions.length === 0) {
+    return { state: paperState(), changed: false, closedTrades: [] };
   }
   const bySym = new Map<string, MarketQuote>();
   for (const q of quotes) bySym.set(q.symbol.toUpperCase(), q);
 
   let anyChanged = false;
   const closedTrades: PaperClosedTrade[] = [];
-  for (const pos of [...paperState.openPositions]) {
+  for (const pos of [...paperState().openPositions]) {
     const q = bySym.get(pos.symbol);
     if (!q || q.price <= 0) continue;
     const res = evaluatePositionPrice(pos, q.price, q.bid, q.ask);
@@ -1046,8 +1055,8 @@ export function processPaperQuotes(quotes: MarketQuote[]): {
   }
 
   if (anyChanged || closedTrades.length > 0) {
-    paperState.lastTickEvaluatedAt = new Date().toISOString();
+    paperState().lastTickEvaluatedAt = new Date().toISOString();
     persistAndRefreshPaperState();
   }
-  return { state: paperState, changed: anyChanged || closedTrades.length > 0, closedTrades };
+  return { state: paperState(), changed: anyChanged || closedTrades.length > 0, closedTrades };
 }

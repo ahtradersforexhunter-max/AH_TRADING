@@ -40,6 +40,8 @@ import {
 // Real signals, journal entries, alerts, VIP messages, and layouts created by users
 // are shared across traders and synchronized with Firebase Firestore when signed in.
 
+import { currentOwner, isVisible } from './userScope.ts';
+
 const DATA_DIR = path.resolve(process.env.AH_DATA_DIR || path.resolve(process.cwd(), '.data'));
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 
@@ -110,9 +112,9 @@ const rememberTokens = new Map<string, RememberTokenRecord>();
 const auditLogs: AuditLogEntry[] = [];
 const customAiProviders: CustomAiProviderRecord[] = [];
 let activeCustomProviderId: string | null = null;
-let userCustomStrategy: UserCustomStrategy | null = null;
+const userStrategies = new Map<string, UserCustomStrategy>();
 const backtestHistory: BacktestResult[] = [];
-let persistedPaperAccountState: PaperAccountState | null = null;
+const paperAccounts = new Map<string, PaperAccountState>();
 const sentimentHistoryStore = new Map<string, SentimentHistoryPoint[]>();
 const sentimentAlerts: SentimentAlertRule[] = [];
 let lastAuditSnapshot: SelfAuditReport | null = null;
@@ -235,9 +237,9 @@ function loadPersistedStore(): void {
       auditLogs?: AuditLogEntry[];
       customAiProviders?: CustomAiProviderRecord[];
       activeCustomProviderId?: string | null;
-      userCustomStrategy?: UserCustomStrategy | null;
+      userStrategies?: Array<[string, UserCustomStrategy]>;
       backtestHistory?: BacktestResult[];
-      paperAccountState?: PaperAccountState | null;
+      paperAccounts?: Array<[string, PaperAccountState]>;
       sentimentHistory?: Array<[string, SentimentHistoryPoint[]]>;
       sentimentAlerts?: SentimentAlertRule[];
       lastAuditSnapshot?: SelfAuditReport | null;
@@ -299,15 +301,11 @@ function loadPersistedStore(): void {
     if (typeof raw.activeCustomProviderId === 'string' || raw.activeCustomProviderId === null) {
       activeCustomProviderId = raw.activeCustomProviderId;
     }
-    if (raw.userCustomStrategy && typeof raw.userCustomStrategy.rules === 'string' && raw.userCustomStrategy.rules.trim()) {
-      userCustomStrategy = raw.userCustomStrategy;
-    }
+    for (const [k, v] of raw.userStrategies || []) userStrategies.set(k, v);
     if (Array.isArray(raw.backtestHistory)) {
-      backtestHistory.push(...raw.backtestHistory.slice(0, 25));
+      backtestHistory.push(...raw.backtestHistory);
     }
-    if (raw.paperAccountState && typeof raw.paperAccountState.availableBalanceUsd === 'number') {
-      persistedPaperAccountState = raw.paperAccountState;
-    }
+    for (const [k, v] of raw.paperAccounts || []) paperAccounts.set(k, v);
     if (Array.isArray(raw.vipMembers)) {
       for (const [k, v] of raw.vipMembers) {
         if (k && v) vipMembers.set(k, v);
@@ -337,7 +335,7 @@ function loadPersistedStore(): void {
       }
     }
     if (Array.isArray(raw.sentimentAlerts)) {
-      sentimentAlerts.push(...raw.sentimentAlerts.filter((a) => a && a.id && a.symbol).slice(0, 100));
+      sentimentAlerts.push(...raw.sentimentAlerts.filter((a) => a && a.id && a.symbol));
     }
     if (raw.lastAuditSnapshot && typeof raw.lastAuditSnapshot.generatedAt === 'string') {
       lastAuditSnapshot = raw.lastAuditSnapshot;
@@ -385,11 +383,11 @@ function buildStorePayloadJson(): string {
   return JSON.stringify({
     signalCounter,
     ahUidCounter,
-    tradeSignals: tradeSignals.slice(0, 250),
-    journalEntries: journalEntries.slice(0, 500),
-    priceAlerts: priceAlerts.slice(0, 200),
-    chartLayouts: chartLayouts.slice(0, 100),
-    chartTemplates: chartTemplates.slice(0, 50),
+    tradeSignals: tradeSignals.slice(0, 20000),
+    journalEntries: journalEntries.slice(0, 20000),
+    priceAlerts: priceAlerts.slice(0, 10000),
+    chartLayouts: chartLayouts.slice(0, 10000),
+    chartTemplates: chartTemplates.slice(0, 5000),
     vipMessages: vipMessages.slice(-300),
     vipMembers: Array.from(vipMembers.entries()),
     traderAccounts: Array.from(traderAccounts.entries()).slice(0, 1000),
@@ -403,11 +401,11 @@ function buildStorePayloadJson(): string {
     auditLogs: auditLogs.slice(0, 500),
     customAiProviders: customAiProviders.slice(0, 25),
     activeCustomProviderId,
-    userCustomStrategy,
-    backtestHistory: backtestHistory.slice(0, 25),
-    paperAccountState: persistedPaperAccountState,
+    userStrategies: Array.from(userStrategies.entries()),
+    backtestHistory: backtestHistory,
+    paperAccounts: Array.from(paperAccounts.entries()),
     sentimentHistory: Array.from(sentimentHistoryStore.entries()).slice(0, 80).map(([k, list]) => [k, list.slice(-500)]),
-    sentimentAlerts: sentimentAlerts.slice(0, 100),
+    sentimentAlerts: sentimentAlerts,
     lastAuditSnapshot,
     adminSettings: {
       aiModel: adminSettings.aiModel,
@@ -553,7 +551,8 @@ export function deleteCustomAiProvider(providerId: string): boolean {
 }
 
 export function getUserCustomStrategy(): UserCustomStrategy | null {
-  return userCustomStrategy ? { ...userCustomStrategy } : null;
+  const saved = userStrategies.get(currentOwner() || '');
+  return saved ? { ...saved } : null;
 }
 
 export function saveUserCustomStrategy(input: {
@@ -570,14 +569,14 @@ export function saveUserCustomStrategy(input: {
     appliedToChart: input.appliedToChart !== false,
     updatedAt: new Date().toISOString(),
   };
-  userCustomStrategy = next;
+  next.ownerId = currentOwner();
+  userStrategies.set(currentOwner() || '', next);
   schedulePersist();
   return { ...next };
 }
 
 export function deleteUserCustomStrategy(): boolean {
-  const had = Boolean(userCustomStrategy);
-  userCustomStrategy = null;
+  const had = userStrategies.delete(currentOwner() || '');
   schedulePersist();
   return had;
 }
@@ -660,6 +659,7 @@ export function addAuditLog(
     target,
     details,
     createdAt: new Date().toISOString(),
+    ownerId: currentOwner(),
     ...(meta?.adminUserId ? { adminUserId: meta.adminUserId } : {}),
     ...(meta?.targetUserUid ? { targetUserUid: meta.targetUserUid } : {}),
     ...(meta?.targetObjectId ? { targetObjectId: meta.targetObjectId } : {}),
@@ -674,7 +674,7 @@ export function addAuditLog(
 }
 
 export function listAuditLogs(): AuditLogEntry[] {
-  return [...auditLogs];
+  return auditLogs.filter(isVisible);
 }
 
 export function createSavedSignal(
@@ -684,6 +684,7 @@ export function createSavedSignal(
   const now = new Date().toISOString();
   const signal: TradeSignal = {
     ...payload,
+    ownerId: currentOwner(),
     id: crypto.randomUUID(),
     tradeCode: `AH-TRD-${signalCounter}`,
     version: 1,
@@ -697,17 +698,18 @@ export function createSavedSignal(
 }
 
 export function listSignals(): TradeSignal[] {
-  return [...tradeSignals];
+  return tradeSignals.filter(isVisible);
 }
 
 export function getSignalById(id: string): TradeSignal | undefined {
-  return tradeSignals.find((s) => s.id === id);
+  return tradeSignals.find((s) => s.id === id && isVisible(s));
 }
 
 export function findActiveSignalForSetup(symbol: string, timeframe?: string): TradeSignal | undefined {
   const cleanSym = symbol.toUpperCase();
   return tradeSignals.find(
     (s) =>
+      isVisible(s) &&
       s.symbol === cleanSym &&
       (!timeframe || s.timeframe === timeframe) &&
       s.direction !== 'NO_TRADE' &&
@@ -717,13 +719,13 @@ export function findActiveSignalForSetup(symbol: string, timeframe?: string): Tr
 
 export function getLastSignalForSetup(symbol: string, timeframe?: string): TradeSignal | undefined {
   const cleanSym = symbol.toUpperCase();
-  return tradeSignals.find((s) => s.symbol === cleanSym && (!timeframe || s.timeframe === timeframe));
+  return tradeSignals.find((s) => isVisible(s) && s.symbol === cleanSym && (!timeframe || s.timeframe === timeframe));
 }
 
 const TERMINAL_SIGNAL_STATUSES = new Set(['SL_HIT', 'TP3_HIT', 'CLOSED', 'INVALIDATED']);
 
 export function updateSignal(id: string, patch: Partial<TradeSignal>): TradeSignal | null {
-  const idx = tradeSignals.findIndex((s) => s.id === id);
+  const idx = tradeSignals.findIndex((s) => s.id === id && isVisible(s));
   if (idx === -1) return null;
   const current = tradeSignals[idx];
   if (current.isImmutableOutcome || TERMINAL_SIGNAL_STATUSES.has(current.status)) {
@@ -733,6 +735,7 @@ export function updateSignal(id: string, patch: Partial<TradeSignal>): TradeSign
   const next: TradeSignal = {
     ...current,
     ...patch,
+    ownerId: current.ownerId,
     ...(becomingTerminal ? { isImmutableOutcome: true } : {}),
     version: current.version + 1,
     updatedAt: new Date().toISOString(),
@@ -751,12 +754,13 @@ export function findJournalBySignalId(signalId: string): JournalEntry | undefine
 }
 
 export function listJournalEntries(): JournalEntry[] {
-  return [...journalEntries];
+  return journalEntries.filter(isVisible);
 }
 
 export function addJournalEntry(entry: Omit<JournalEntry, 'id' | 'createdAt'>): JournalEntry {
   const item: JournalEntry = {
     ...entry,
+    ownerId: currentOwner() ?? entry.ownerId,
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
   };
@@ -766,15 +770,15 @@ export function addJournalEntry(entry: Omit<JournalEntry, 'id' | 'createdAt'>): 
 }
 
 export function updateJournalEntry(id: string, patch: Partial<JournalEntry>): JournalEntry | null {
-  const idx = journalEntries.findIndex((j) => j.id === id);
+  const idx = journalEntries.findIndex((j) => j.id === id && isVisible(j));
   if (idx === -1) return null;
-  journalEntries[idx] = { ...journalEntries[idx], ...patch };
+  journalEntries[idx] = { ...journalEntries[idx], ...patch, ownerId: journalEntries[idx].ownerId };
   schedulePersist();
   return journalEntries[idx];
 }
 
 export function deleteJournalEntry(id: string): boolean {
-  const idx = journalEntries.findIndex((j) => j.id === id);
+  const idx = journalEntries.findIndex((j) => j.id === id && isVisible(j));
   if (idx === -1) return false;
   journalEntries.splice(idx, 1);
   schedulePersist();
@@ -782,12 +786,13 @@ export function deleteJournalEntry(id: string): boolean {
 }
 
 export function listPriceAlerts(): PriceAlert[] {
-  return [...priceAlerts];
+  return priceAlerts.filter(isVisible);
 }
 
 export function addPriceAlert(alert: Omit<PriceAlert, 'id' | 'status' | 'createdAt'>): PriceAlert {
   const item: PriceAlert = {
     ...alert,
+    ownerId: currentOwner(),
     id: crypto.randomUUID(),
     status: 'ACTIVE',
     createdAt: new Date().toISOString(),
@@ -798,15 +803,15 @@ export function addPriceAlert(alert: Omit<PriceAlert, 'id' | 'status' | 'created
 }
 
 export function updatePriceAlert(id: string, patch: Partial<PriceAlert>): PriceAlert | null {
-  const idx = priceAlerts.findIndex((a) => a.id === id);
+  const idx = priceAlerts.findIndex((a) => a.id === id && isVisible(a));
   if (idx === -1) return null;
-  priceAlerts[idx] = { ...priceAlerts[idx], ...patch };
+  priceAlerts[idx] = { ...priceAlerts[idx], ...patch, ownerId: priceAlerts[idx].ownerId };
   schedulePersist();
   return priceAlerts[idx];
 }
 
 export function deletePriceAlert(id: string): boolean {
-  const idx = priceAlerts.findIndex((a) => a.id === id);
+  const idx = priceAlerts.findIndex((a) => a.id === id && isVisible(a));
   if (idx === -1) return false;
   priceAlerts.splice(idx, 1);
   schedulePersist();
@@ -814,7 +819,7 @@ export function deletePriceAlert(id: string): boolean {
 }
 
 export function listChartLayouts(): ChartLayout[] {
-  return [...chartLayouts];
+  return chartLayouts.filter(isVisible);
 }
 
 export function createChartLayoutUnique(
@@ -822,13 +827,14 @@ export function createChartLayoutUnique(
 ): { layout?: ChartLayout; duplicate?: boolean } {
   const cleanName = String(layout.name || '').trim().slice(0, 60);
   if (!cleanName) return {};
-  const existing = chartLayouts.find((l) => l.name.trim().toLowerCase() === cleanName.toLowerCase());
+  const existing = chartLayouts.find((l) => isVisible(l) && l.name.trim().toLowerCase() === cleanName.toLowerCase());
   if (existing) {
     return { duplicate: true };
   }
   const now = new Date().toISOString();
   const created: ChartLayout = {
     ...layout,
+    ownerId: currentOwner(),
     name: cleanName,
     layoutScope: layout.layoutScope === 'SELECTED_TOOL' ? 'SELECTED_TOOL' : 'COMPLETE_CHART',
     id: crypto.randomUUID(),
@@ -843,13 +849,13 @@ export function updateChartLayout(
   id: string,
   patch: Partial<Omit<ChartLayout, 'id' | 'updatedAt'>>
 ): { layout?: ChartLayout; duplicate?: boolean; notFound?: boolean } {
-  const idx = chartLayouts.findIndex((l) => l.id === id);
+  const idx = chartLayouts.findIndex((l) => l.id === id && isVisible(l));
   if (idx === -1) return { notFound: true };
   if (patch.name !== undefined) {
     const cleanName = String(patch.name).trim().slice(0, 60);
     if (!cleanName) return {};
     const conflict = chartLayouts.find(
-      (l) => l.id !== id && l.name.trim().toLowerCase() === cleanName.toLowerCase()
+      (l) => isVisible(l) && l.id !== id && l.name.trim().toLowerCase() === cleanName.toLowerCase()
     );
     if (conflict) return { duplicate: true };
     patch = { ...patch, name: cleanName };
@@ -858,6 +864,7 @@ export function updateChartLayout(
   chartLayouts[idx] = {
     ...chartLayouts[idx],
     ...patch,
+    ownerId: chartLayouts[idx].ownerId,
     updatedAt: now,
   };
   schedulePersist();
@@ -866,7 +873,7 @@ export function updateChartLayout(
 
 export function saveChartLayout(layout: Omit<ChartLayout, 'id' | 'updatedAt'>): ChartLayout {
   const cleanName = String(layout.name || '').trim().slice(0, 60) || 'Untitled Layout';
-  const existingIdx = chartLayouts.findIndex((l) => l.name.trim().toLowerCase() === cleanName.toLowerCase());
+  const existingIdx = chartLayouts.findIndex((l) => isVisible(l) && l.name.trim().toLowerCase() === cleanName.toLowerCase());
   const now = new Date().toISOString();
   if (existingIdx !== -1) {
     chartLayouts[existingIdx] = { ...chartLayouts[existingIdx], ...layout, name: cleanName, updatedAt: now };
@@ -875,6 +882,7 @@ export function saveChartLayout(layout: Omit<ChartLayout, 'id' | 'updatedAt'>): 
   }
   const created: ChartLayout = {
     ...layout,
+    ownerId: currentOwner(),
     name: cleanName,
     id: crypto.randomUUID(),
     updatedAt: now,
@@ -885,7 +893,7 @@ export function saveChartLayout(layout: Omit<ChartLayout, 'id' | 'updatedAt'>): 
 }
 
 export function deleteChartLayout(id: string): boolean {
-  const idx = chartLayouts.findIndex((l) => l.id === id);
+  const idx = chartLayouts.findIndex((l) => l.id === id && isVisible(l));
   if (idx === -1) return false;
   chartLayouts.splice(idx, 1);
   schedulePersist();
@@ -893,11 +901,11 @@ export function deleteChartLayout(id: string): boolean {
 }
 
 export function listChartTemplates(): ChartTemplate[] {
-  return [...chartTemplates];
+  return chartTemplates.filter(isVisible);
 }
 
 export function saveChartTemplate(tpl: Omit<ChartTemplate, 'id' | 'updatedAt'>): ChartTemplate {
-  const existingIdx = chartTemplates.findIndex((t) => t.name.toLowerCase() === tpl.name.toLowerCase());
+  const existingIdx = chartTemplates.findIndex((t) => isVisible(t) && t.name.toLowerCase() === tpl.name.toLowerCase());
   const now = new Date().toISOString();
   if (existingIdx !== -1) {
     chartTemplates[existingIdx] = { ...chartTemplates[existingIdx], ...tpl, updatedAt: now };
@@ -906,6 +914,7 @@ export function saveChartTemplate(tpl: Omit<ChartTemplate, 'id' | 'updatedAt'>):
   }
   const created: ChartTemplate = {
     ...tpl,
+    ownerId: currentOwner(),
     id: crypto.randomUUID(),
     updatedAt: now,
   };
@@ -915,7 +924,7 @@ export function saveChartTemplate(tpl: Omit<ChartTemplate, 'id' | 'updatedAt'>):
 }
 
 export function deleteChartTemplate(id: string): boolean {
-  const idx = chartTemplates.findIndex((t) => t.id === id);
+  const idx = chartTemplates.findIndex((t) => t.id === id && isVisible(t));
   if (idx === -1) return false;
   chartTemplates.splice(idx, 1);
   schedulePersist();
@@ -1028,22 +1037,24 @@ export function deleteVipMessage(messageId: string): boolean {
 }
 
 export function listBacktestHistory(): BacktestResult[] {
-  return [...backtestHistory];
+  return backtestHistory.filter(isVisible);
 }
 
 export function getBacktestResultById(id: string): BacktestResult | undefined {
-  return backtestHistory.find((b) => b.id === id);
+  return backtestHistory.find((b) => b.id === id && isVisible(b));
 }
 
 export function saveBacktestResult(result: BacktestResult): BacktestResult {
+  result.ownerId = currentOwner();
   backtestHistory.unshift(result);
-  if (backtestHistory.length > 25) backtestHistory.pop();
+  const mine = backtestHistory.filter((b) => b.ownerId === result.ownerId);
+  if (mine.length > 25) backtestHistory.splice(backtestHistory.indexOf(mine[mine.length - 1]), 1);
   schedulePersist();
   return result;
 }
 
 export function deleteBacktestResult(id: string): boolean {
-  const idx = backtestHistory.findIndex((b) => b.id === id);
+  const idx = backtestHistory.findIndex((b) => b.id === id && isVisible(b));
   if (idx === -1) return false;
   backtestHistory.splice(idx, 1);
   schedulePersist();
@@ -1051,12 +1062,17 @@ export function deleteBacktestResult(id: string): boolean {
 }
 
 export function getPersistedPaperState(): PaperAccountState | null {
-  return persistedPaperAccountState;
+  return paperAccounts.get(currentOwner() || '') || null;
 }
 
 export function savePersistedPaperState(state: PaperAccountState): void {
-  persistedPaperAccountState = state;
+  state.ownerId = currentOwner();
+  paperAccounts.set(currentOwner() || '', state);
   schedulePersist();
+}
+
+export function listPaperOwners(): string[] {
+  return Array.from(paperAccounts.keys()).filter(Boolean);
 }
 
 const SENTIMENT_WINDOW_MS: Record<SentimentHistoryTimeframe, number> = {
@@ -1108,7 +1124,7 @@ export function getSentimentHistorySeries(
 }
 
 export function listSentimentAlerts(): SentimentAlertRule[] {
-  return [...sentimentAlerts];
+  return sentimentAlerts.filter(isVisible);
 }
 
 export function createSentimentAlert(
@@ -1116,12 +1132,12 @@ export function createSentimentAlert(
 ): SentimentAlertRule {
   const created: SentimentAlertRule = {
     ...input,
+    ownerId: currentOwner(),
     id: crypto.randomUUID(),
     active: true,
     createdAt: new Date().toISOString(),
   };
   sentimentAlerts.unshift(created);
-  if (sentimentAlerts.length > 100) sentimentAlerts.pop();
   schedulePersist();
   return created;
 }
@@ -1130,15 +1146,15 @@ export function updateSentimentAlert(
   id: string,
   patch: Partial<SentimentAlertRule>
 ): SentimentAlertRule | null {
-  const idx = sentimentAlerts.findIndex((a) => a.id === id);
+  const idx = sentimentAlerts.findIndex((a) => a.id === id && isVisible(a));
   if (idx === -1) return null;
-  sentimentAlerts[idx] = { ...sentimentAlerts[idx], ...patch };
+  sentimentAlerts[idx] = { ...sentimentAlerts[idx], ...patch, ownerId: sentimentAlerts[idx].ownerId };
   schedulePersist();
   return sentimentAlerts[idx];
 }
 
 export function deleteSentimentAlert(id: string): boolean {
-  const idx = sentimentAlerts.findIndex((a) => a.id === id);
+  const idx = sentimentAlerts.findIndex((a) => a.id === id && isVisible(a));
   if (idx === -1) return false;
   sentimentAlerts.splice(idx, 1);
   schedulePersist();
@@ -1269,15 +1285,6 @@ export function resolveOrCreateTraderAccount(input: {
       }
     }
   }
-  if (!found && cleanEmail) {
-    for (const acc of traderAccounts.values()) {
-      if (acc.email && acc.email.toLowerCase() === cleanEmail) {
-        found = acc;
-        break;
-      }
-    }
-  }
-
   if (found) {
     let assignedNewUid = false;
     found.lastLoginAt = nowIso;
@@ -1301,7 +1308,7 @@ export function resolveOrCreateTraderAccount(input: {
     return found;
   }
 
-  const seed = cleanUid || cleanKey || cleanEmail || 'shared-terminal-device';
+  const seed = cleanUid || cleanKey || 'shared-terminal-device';
   const traderId = `trader-${crypto.createHash('sha256').update(seed).digest('hex').slice(0, 16)}`;
   const existingById = traderAccounts.get(traderId);
   if (existingById) {
@@ -1533,7 +1540,7 @@ export function listActiveRememberSessionTraders(): string[] {
 }
 
 export function deleteSignalRecord(id: string): boolean {
-  const idx = tradeSignals.findIndex((s) => s.id === id);
+  const idx = tradeSignals.findIndex((s) => s.id === id && isVisible(s));
   if (idx === -1) return false;
   tradeSignals.splice(idx, 1);
   schedulePersist();
@@ -1623,15 +1630,17 @@ export function importFullMainStoreState(raw: Record<string, unknown>): boolean 
   if (typeof raw.activeCustomProviderId === 'string' || raw.activeCustomProviderId === null) {
     activeCustomProviderId = raw.activeCustomProviderId;
   }
-  if (raw.userCustomStrategy && typeof raw.userCustomStrategy === 'object') {
-    userCustomStrategy = raw.userCustomStrategy as UserCustomStrategy;
+  if (Array.isArray(raw.userStrategies)) {
+    userStrategies.clear();
+    for (const [k, v] of raw.userStrategies as Array<[string, UserCustomStrategy]>) userStrategies.set(k, v);
   }
   if (Array.isArray(raw.backtestHistory)) {
     backtestHistory.length = 0;
-    backtestHistory.push(...(raw.backtestHistory as BacktestResult[]).slice(0, 25));
+    backtestHistory.push(...(raw.backtestHistory as BacktestResult[]));
   }
-  if (raw.paperAccountState && typeof raw.paperAccountState === 'object') {
-    persistedPaperAccountState = raw.paperAccountState as PaperAccountState;
+  if (Array.isArray(raw.paperAccounts)) {
+    paperAccounts.clear();
+    for (const [k, v] of raw.paperAccounts as Array<[string, PaperAccountState]>) paperAccounts.set(k, v);
   }
   if (Array.isArray(raw.sentimentHistory)) {
     sentimentHistoryStore.clear();
@@ -1641,7 +1650,7 @@ export function importFullMainStoreState(raw: Record<string, unknown>): boolean 
   }
   if (Array.isArray(raw.sentimentAlerts)) {
     sentimentAlerts.length = 0;
-    sentimentAlerts.push(...(raw.sentimentAlerts as SentimentAlertRule[]).slice(0, 100));
+    sentimentAlerts.push(...(raw.sentimentAlerts as SentimentAlertRule[]));
   }
   if (Array.isArray(raw.auditLogs)) {
     auditLogs.length = 0;
